@@ -44,6 +44,10 @@ export async function initializeEngram(): Promise<void> {
         Logger.warn('TavernAPI', '酒馆接口检查失败', { error: String(error) });
     }
 
+    // Restore memory state independently of automatic summarization settings.
+    const { initializeMemoryChatSync } = await import('@/state/memory/chatSync');
+    await initializeMemoryChatSync();
+
     // 启动 Summarizer 服务
     try {
         const { summarizerService } = await import('@/modules/memory/Summarizer');

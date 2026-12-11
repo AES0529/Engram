@@ -7,8 +7,6 @@
  * - 双栏布局：左侧系统状态，右侧功能开关
  */
 import { NAV_ITEMS } from '@/constants/navigation';
-import { Logger } from "@/core/logger";
-import type { LogEntry } from "@/core/logger/types";
 import { Switch } from '@/ui/components/core/Switch';
 import { PageTitle } from "@/ui/components/display/PageTitle";
 import { Divider } from '@/ui/components/layout/Divider';
@@ -18,34 +16,16 @@ import {
     AlertCircle,
     Brain,
     CheckCircle2,
-    ChevronRight,
     Loader2,
     Search,
     Sparkles,
     Wand2
 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 
 interface DashboardProps {
     onNavigate?: (path: string) => void;
 }
-
-const getLevelClass = (level: number) => {
-    switch (level) {
-        case 0: { return 'text-muted-foreground';
-        }
-        case 1: { return 'text-primary';
-        }
-        case 2: { return 'text-green-400';
-        }
-        case 3: { return 'text-yellow-400';
-        }
-        case 4: { return 'text-red-400';
-        }
-        default: { return 'text-primary';
-        }
-    }
-};
 
 // 功能开关配置
 const FEATURE_CONFIG = [
@@ -60,45 +40,7 @@ const FEATURE_CONFIG = [
 const QUICK_ACTIONS = NAV_ITEMS.filter(item => item.id !== 'dashboard');
 
 export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
-    const [logs, setLogs] = useState<LogEntry[]>([]);
     const { system, memory, features, brainStats, contextStats, globalStats, toggleFeature } = useDashboardData(2000);
-
-    const isMounted = useRef(true);
-
-    useEffect(() => {
-        isMounted.current = true;
-        setLogs(Logger.getLogs().slice(0, 4));
-
-        // 日志节流逻辑：每 500ms 只更新一次 UI
-        let pendingLogs: LogEntry[] = [];
-        let throttleTimer: NodeJS.Timeout | null = null;
-
-        const unsubscribe = Logger.subscribe((newLog) => {
-            pendingLogs.unshift(newLog);
-
-            if (!throttleTimer) {
-                throttleTimer = setTimeout(() => {
-                    if (isMounted.current) {
-                        setLogs(prev => {
-                            const combined = [...pendingLogs, ...prev];
-                            pendingLogs = [];
-                            return combined.slice(0, 4);
-                        });
-                    }
-                    throttleTimer = null;
-                }, 500);
-            }
-        });
-
-        return () => {
-            isMounted.current = false;
-            unsubscribe();
-            if (throttleTimer) {clearTimeout(throttleTimer);}
-            // P0 Fix: 组件卸载前如果还能更新状态才 flush，并且如果已经卸载就跳过
-            // 但是实际上如果在卸载流程中，不应该再去 setState 了。由于 React 18 的 StrictMode 或正常卸载，
-            // Unmount 时 setState 会报警告。所以既然已经是 unmount 了，UI 也看不到了，直接丢弃 pendingLogs 即可。
-        };
-    }, []);
 
     const handleNavigate = (path: string) => onNavigate?.(path);
 
@@ -267,7 +209,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                         </div>
                     </section>
 
-                    {/* ========== 右栏：功能开关 + 日志 ========== */}
+                    {/* ========== 右栏：功能开关 ========== */}
                     <section className="space-y-6 lg:pl-8 relative">
                         <Divider responsive length={30} />
 
@@ -295,34 +237,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                             </div>
                         </div>
 
-                        <Divider length={100} spacing="md" />
-
-                        {/* 活动日志 */}
-                        <div>
-                            <div className="flex items-center justify-between mb-4">
-                                <h2 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">活动日志</h2>
-                                <button
-                                    onClick={() => handleNavigate('devlog')}
-                                    className="text-[10px] text-link hover:underline flex items-center gap-0.5"
-                                >
-                                    查看全部 <ChevronRight size={12} />
-                                </button>
-                            </div>
-                            <div className="font-mono text-[11px] space-y-1.5">
-                                {logs.length === 0 ? (
-                                    <div className="text-muted-foreground text-center py-4 italic">暂无日志</div>
-                                ) : (
-                                    logs.map(log => (
-                                        <div key={log.id} className={`flex gap-2 opacity-80 ${getLevelClass(log.level)}`}>
-                                            <span className="text-muted-foreground shrink-0">
-                                                [{new Date(log.timestamp).toLocaleTimeString([], { hour12: false })}]
-                                            </span>
-                                            <span className="text-foreground truncate">{log.message}</span>
-                                        </div>
-                                    ))
-                                )}
-                            </div>
-                        </div>
                     </section>
                 </div>
             </div>

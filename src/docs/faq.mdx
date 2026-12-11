@@ -1,22 +1,14 @@
-import { HelpCircle, AlertTriangle, Bug, Cpu, Database, Search, Clock, Workflow, WandSparkles, Lock, Archive } from 'lucide-react';
+import { HelpCircle, AlertTriangle, Cpu, Database, Search, Clock, Workflow, WandSparkles, Lock, Archive } from 'lucide-react';
 
 # 常见问题与故障排查（FAQ）
 
-> 先看日志，再改配置。Engram 的问题大多可在 **运行日志 / 模型日志 / 召回日志** 中定位。
+> 先看日志，再改配置。Engram 的问题大多可在 **模型日志 / 召回日志** 中定位。
 
 ---
 
 ## <HelpCircle className="inline w-4 h-4 mb-1 text-primary" /> 先走这条排查路径
 
-<div className="grid grid-cols-1 md:grid-cols-3 gap-4 my-6">
-  <div className="p-4 rounded-lg border border-border bg-card">
-    <div className="flex items-center gap-2 mb-2 text-label font-medium">
-      <Bug className="w-4 h-4 text-primary" />
-      运行日志
-    </div>
-    <p className="text-sm text-muted-foreground">看启动、桥接、数据库连接和异常栈。</p>
-  </div>
-
+<div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-6">
   <div className="p-4 rounded-lg border border-border bg-card">
     <div className="flex items-center gap-2 mb-2 text-label font-medium">
       <Cpu className="w-4 h-4 text-primary" />
@@ -39,7 +31,7 @@ import { HelpCircle, AlertTriangle, Bug, Cpu, Database, Search, Clock, Workflow,
 ## <AlertTriangle className="inline w-5 h-5 mb-1 text-yellow-500" /> 运行与连接问题
 
 ### Q1：插件无响应、界面空白或按钮失效？
-- **优先检查**：运行日志是否有 `ERROR`。
+- **优先检查**：仪表盘的连接状态，以及浏览器控制台中是否有异常。
 - **常见原因**：IndexedDB 初始化失败、宿主事件未挂载、版本不兼容。
 - **处理建议**：刷新页面重试；必要时清理异常数据库后重建。
 
