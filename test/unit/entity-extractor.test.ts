@@ -73,6 +73,7 @@ vi.mock('@/ui/services/NotificationService', () => ({
     },
 }));
 
+import { SettingsManager } from '@/config/settings';
 import { chatManager } from '@/data/ChatManager';
 import { MacroService } from '@/integrations/tavern';
 import { EntityBuilder } from '@/modules/memory/EntityExtractor';
@@ -84,6 +85,13 @@ describe('EntityBuilder trigger/range guards', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         builder = new EntityBuilder();
+    });
+
+    it('does not trigger automatic extraction when its setting is disabled', () => {
+        vi.mocked(SettingsManager.get).mockReturnValueOnce({
+            entityExtractConfig: { enabled: false, trigger: 'floor', floorInterval: 5 },
+        } as any);
+        expect(builder.shouldTriggerOnFloor(100, 0)).toBe(false);
     });
 
     it('should return false on rollback in shouldTriggerOnFloor without side-effects', () => {

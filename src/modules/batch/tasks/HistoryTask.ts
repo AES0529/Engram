@@ -49,7 +49,8 @@ export class HistoryTask implements IBatchTaskHandler {
         const entityInterval = targetTypes.has('summary') ? summaryInterval : (entityConfig.floorInterval || 50);
 
         const summaryTasksCount = targetTypes.has('summary') ? Math.ceil(floorRange / summaryInterval) : 0;
-        const entityTasksCount = (targetTypes.has('entity') && entityConfig.enabled) ? Math.ceil(floorRange / entityInterval) : 0;
+        // 批处理由用户主动选择，enabled 只控制自动提取触发器。
+        const entityTasksCount = targetTypes.has('entity') ? Math.ceil(floorRange / entityInterval) : 0;
         const trimThreshold = trimConfig.countLimit || 5;
         const trimTasksCount = (targetTypes.has('trim') && trimConfig.enabled) ? Math.floor(summaryTasksCount / trimThreshold) : 0;
         // 粗略估算 embed 次数
