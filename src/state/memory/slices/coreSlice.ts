@@ -41,7 +41,11 @@ export function tryGetCurrentDb(): ChatDatabase | null {
     return tryGetDbForChat(chatId);
 }
 
-export const createCoreSlice: StateCreator<any, [], [], CoreState> = (set, get) => ({
+export const createCoreSlice: StateCreator<any, [], [], CoreState> = (set, get) => {
+    let generation = 0;
+    let loading: { chatId: string; promise: Promise<ChatDatabase | null> } | null = null;
+
+    return ({
     clearChatDatabase: async () => {
         let db = getCurrentDb();
         if (!db) {
@@ -89,22 +93,34 @@ export const createCoreSlice: StateCreator<any, [], [], CoreState> = (set, get) 
     initChat: async () => {
         const chatId = getCurrentChatId();
         if (!chatId) {
-            console.warn('[MemoryStore] No chat_id available');
+            get().reset();
             return null;
         }
+        if (loading?.chatId === chatId) {return loading.promise;}
+        if (chatId === get().currentChatId) {return getDbForChat(chatId);}
 
-        if (chatId !== get().currentChatId) {
-            console.debug(`[MemoryStore] Switching to chat: ${chatId}`);
+        const request = ++generation;
+        // Never expose the previous chat's pointer while the new one is loading.
+        set({ currentChatId: null, currentScope: null, lastSummarizedFloor: 0, recentEvents: [] });
+        const promise = (async () => {
             const state = await chatManager.getState();
+            if (request !== generation || getCurrentChatId() !== chatId) {
+                return null;
+            }
             set({
                 currentChatId: chatId,
                 currentScope: { id: 1 },
                 lastSummarizedFloor: state.last_summarized_floor,
                 recentEvents: []
             });
+            return getDbForChat(chatId);
+        })();
+        loading = { chatId, promise };
+        try {
+            return await promise;
+        } finally {
+            if (loading?.promise === promise) {loading = null;}
         }
-
-        return getDbForChat(chatId);
     },
 
     isProcessing: false,
@@ -113,25 +129,37 @@ export const createCoreSlice: StateCreator<any, [], [], CoreState> = (set, get) 
 
     recentEvents: [],
 
-    reset: () => set({
-        currentChatId: null,
-        currentScope: null,
-        lastSummarizedFloor: 0,
-        isProcessing: false,
-        recentEvents: []
-    }),
+    reset: () => {
+        ++generation;
+        loading = null;
+        set({
+            currentChatId: null,
+            currentScope: null,
+            lastSummarizedFloor: 0,
+            isProcessing: false,
+            recentEvents: []
+        });
+    },
 
     resolveScope: async (chatId, _characterName) => {
-        set({ currentChatId: chatId, currentScope: { id: 1 } });
-        const state = await chatManager.getState();
-        set({ lastSummarizedFloor: state.last_summarized_floor });
+        if (chatId !== getCurrentChatId() || !await get().initChat()) {
+            throw new Error('聊天已切换或尚未就绪');
+        }
         return { id: 1 };
     },
 
     setLastSummarizedFloor: async (floor) => {
+        const chatId = getCurrentChatId();
+        if (!await get().initChat() || getCurrentChatId() !== chatId) {
+            throw new Error('聊天已切换或尚未就绪');
+        }
+        const request = generation;
         await chatManager.updateState({ last_summarized_floor: floor });
-        set({ lastSummarizedFloor: floor });
+        if (request === generation && getCurrentChatId() === chatId) {
+            set({ lastSummarizedFloor: floor });
+        }
     },
 
     setProcessing: (isProcessing) => set({ isProcessing })
-});
+    });
+};

@@ -1,5 +1,5 @@
 import type { SearchAdapter, SearchResult } from '../SearchService';
-import { AlertTriangle, Bug, Info, Terminal } from 'lucide-react';
+import { Target, Zap } from 'lucide-react';
 
 export class LogAdapter implements SearchAdapter {
     async search(query: string): Promise<SearchResult[]> {
@@ -15,21 +15,21 @@ export class LogAdapter implements SearchAdapter {
     private getLogActions(): SearchResult[] {
         return [
             {
-                action: (nav) => nav('devlog'),
-                description: '打开开发者日志控制台',
-                icon: Terminal,
+                action: (nav) => nav('devlog:model'),
+                description: '查看 LLM 请求和响应',
+                icon: Zap,
                 id: 'log-view-all',
                 score: 9,
-                title: '查看完整日志 (DevLog)',
+                title: '查看模型日志',
                 type: 'log'
             },
             {
-                id: 'log-errors',
+                id: 'log-recall',
                 type: 'log',
-                title: '查看错误日志 (Errors)',
-                description: '筛选显示最近的错误信息',
-                icon: Bug,
-                action: (nav) => nav('devlog'), // In future: nav('/dev?filter=error')
+                title: '查看召回日志',
+                description: '查看召回命中条目和得分',
+                icon: Target,
+                action: (nav) => nav('devlog:recall'),
                 score: 8
             }
         ];

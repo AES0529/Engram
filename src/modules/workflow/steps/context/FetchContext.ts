@@ -1,5 +1,6 @@
+import { useMemoryStore } from '@/state/memoryStore';
 import { Logger } from '@/core/logger';
-import { MacroService, getCurrentCharacter, getCurrentChat } from '@/integrations/tavern';
+import { MacroService, getCurrentCharacter, getCurrentChat, getCurrentChatId } from '@/integrations/tavern';
 import { WorldInfoService } from '@/integrations/tavern/worldbook';
 import type { JobContext } from '../../core/JobContext';
 import type { IStep } from '../../core/Step';
@@ -47,6 +48,14 @@ export class FetchContext implements IStep {
             history = (context.input.text || context.input.chatHistory || '') as string;
             Logger.debug('FetchContext', '使用外部导入文本作为上下文', { bytes: history.length });
         } else {
+            // Recall must not interpret an unloaded pointer as a genuine zero.
+            if (!range) {
+                const chatId = getCurrentChatId();
+                const db = await useMemoryStore.getState().initChat();
+                if (!db || getCurrentChatId() !== chatId) {
+                    throw new Error('聊天已切换或尚未就绪，请重新发起查询');
+                }
+            }
             history = MacroService.getChatHistory(range);
         }
 
