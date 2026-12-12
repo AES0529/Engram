@@ -9,10 +9,19 @@ export class FetchEventsToTrim implements IStep {
 
     async execute(context: JobContext): Promise<void> {
         const config = context.config || {};
-        const keepRecentCount = config.keepRecentCount || 3;
+        const keepRecentCount = config.keepRecentCount ?? 3;
 
         const store = useMemoryStore.getState();
-        const eventsToMerge = await store.getEventsToMerge(keepRecentCount);
+        const { getCurrentDb } = await import('@/state/memory/slices/coreSlice');
+        const db = getCurrentDb();
+        if (!db) throw Error('请先打开聊天');
+        context.input.trimDb = db;
+        const eventsToMerge: EventNode[] = config.selectedEvents ?? await store.getEventsToMerge(keepRecentCount);
+
+        if (config.selectedEvents && eventsToMerge.some(e =>
+            e.parent_id || e.is_locked || e.is_archived || e.level !== eventsToMerge[0].level)) {
+            throw Error('请选择同级、未归档且未锁定的事件');
+        }
 
         if (eventsToMerge.length < 2) {
             // 逻辑决定是throw还是warn。通常如果手动触发，应该throw明确告知。

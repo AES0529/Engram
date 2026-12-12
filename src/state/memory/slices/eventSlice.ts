@@ -1,3 +1,4 @@
+import { removeEvents, renderSummaries, validateLinks } from '@/modules/memory/hierarchy';
 import { generateShortUUID } from '@/core/utils';
 import type { EventNode } from '@/data/types/graph';
 import { WorldInfoService } from '@/integrations/tavern';
@@ -7,6 +8,8 @@ import { getCurrentDb, tryGetCurrentDb } from './coreSlice';
 type ImportedEventMeta = Partial<EventNode['structured_kv']>;
 
 interface ImportedEventInput {
+    id?: string;
+    parent_id?: string;
     summary: string;
     meta?: ImportedEventMeta;
     structured_kv?: ImportedEventMeta;
@@ -90,7 +93,7 @@ function normalizeImportedEvent(input: ImportedEventInput, index: number, timest
         significance_score: Number.isFinite(significance) ? Math.min(1, Math.max(0, significance)) : 0.5,
         source_range: input.source_range || { end_index: 0, start_index: 0 },
         structured_kv: structuredKV,
-        summary: burnEventSummary(structuredKV, rawSummary),
+        summary: input.structured_kv ? rawSummary : burnEventSummary(structuredKV, rawSummary),
         timestamp: Number.isFinite(Number(input.timestamp)) ? Number(input.timestamp) : timestamp,
     };
 }
@@ -107,6 +110,19 @@ function buildEventImportPreview(jsonText: string): EventJSONImportPreview {
     const document = parseEventImportDocument(jsonText);
     const baseTimestamp = Date.now();
     const events = document.events.map((event, index) => normalizeImportedEvent(event, index, baseTimestamp + index));
+    const remap = new Map<string, string>();
+    document.events.forEach(({ id }, i) => {
+        if (!id) return;
+        if (remap.has(id)) throw Error('重复事件 ID：' + id);
+        remap.set(id, events[i].id);
+    });
+    document.events.forEach(({ parent_id }, i) => {
+        if (!parent_id) return;
+        const parent = remap.get(parent_id);
+        if (!parent) throw Error('备份缺少父事件：' + parent_id);
+        events[i].parent_id = parent;
+    });
+    validateLinks(events);
     return { events, total: events.length };
 }
 
@@ -119,7 +135,7 @@ export interface EventState {
     getEventSummaries: (recalledIds?: string[]) => Promise<string>;
     countEventTokens: () => Promise<{ totalTokens: number; eventCount: number; activeEventCount: number }>;
 
-    getEventsToMerge: (keepRecentCount?: number) => Promise<EventNode[]>;
+    getEventsToMerge: (keepRecentCount?: number, limit?: number) => Promise<EventNode[]>;
     deleteEvents: (eventIds: string[]) => Promise<void>;
     updateEvent: (eventId: string, updates: Partial<EventNode>) => Promise<void>;
     updateEvents: (updates: { id: string, updates: Partial<EventNode> }[]) => Promise<void>;
@@ -187,9 +203,12 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
         if (!db) {throw new Error('[MemoryStore] No current chat');}
 
         const preview = buildEventImportPreview(jsonText);
-        const events: EventNode[] = preview.events.map(event => ({
+        const ids = new Map(preview.events.map(e => [e.id, generateShortUUID('evt_')]));
+        const events = preview.events.map(event => ({
             ...event,
-            id: generateShortUUID('evt_'),
+            id: ids.get(event.id)!,
+            parent_id: event.parent_id ? ids.get(event.parent_id) : undefined,
+            is_embedded: false,
         }));
 
         if (events.length > 0) {
@@ -223,8 +242,12 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
             const allEvents = await sourceDb.table('events').toArray();
             const allEntities = await sourceDb.table('entities').toArray();
 
-            if (allEvents.length > 0) {await destDb.events.bulkPut(allEvents);}
-            if (allEntities.length > 0) {await destDb.entities.bulkPut(allEntities);}
+            validateLinks(allEvents);
+            await destDb.transaction('rw', destDb.events, destDb.entities, async () => {
+                if (allEvents.length) await destDb.events.bulkPut(allEvents);
+                if (allEntities.length) await destDb.entities.bulkPut(allEntities);
+                validateLinks(await destDb.events.toArray());
+            });
 
             return { entities: allEntities.length, events: allEvents.length };
         } finally {
@@ -240,36 +263,7 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
             const events = await db.events.toArray();
             if (events.length === 0) {return '';}
 
-            const recalledSet = recalledIds ? new Set(recalledIds) : null;
-            const targetEvents = events.filter(e => {
-                if (e.level >= 1) {return true;}
-                if (!e.is_archived) {return true;}
-                if (e.is_archived && recalledSet?.has(e.id)) {return true;}
-                return false;
-            });
-
-            targetEvents.sort((a, b) => a.timestamp - b.timestamp);
-
-            const lines: string[] = [];
-            let hasParent = false;
-
-            for (const node of targetEvents) {
-                if (node.level >= 1) {
-                    lines.push(node.summary);
-                    hasParent = true;
-                } else if (node.is_archived) {
-                    if (hasParent) {
-                        lines.push(`  ${node.summary}`);
-                    } else {
-                        lines.push(node.summary);
-                    }
-                } else {
-                    lines.push(node.summary);
-                }
-            }
-
-            if (lines.length === 0) {return '';}
-            return `<summary>\n${lines.join('\n\n')}\n</summary>`;
+            return renderSummaries(events, recalledIds);
         } catch (error) {
             console.error('[MemoryStore] Failed to get event summaries:', error);
             return '';
@@ -324,7 +318,7 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
         }
     },
 
-    getEventsToMerge: async (keepRecentCount = 3) => {
+    getEventsToMerge: async (keepRecentCount = 3, limit = 5) => {
         const db = getCurrentDb();
         if (!db) {return [];}
 
@@ -334,7 +328,7 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
             const eligibleEvents = events.filter(e => e.level === 0 && !e.is_archived && !e.is_locked);
 
             if (eligibleEvents.length <= keepRecentCount) {return [];}
-            return eligibleEvents.slice(0, eligibleEvents.length - keepRecentCount);
+            return eligibleEvents.slice(0, Math.min(limit, eligibleEvents.length - keepRecentCount));
         } catch (error) {
             console.error('[MemoryStore] Failed to get events to merge:', error);
             return [];
@@ -347,7 +341,7 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
         if (!db) {return;}
 
         try {
-            await db.events.bulkDelete(eventIds);
+            await removeEvents(db, eventIds);
             console.log(`[MemoryStore] Deleted ${eventIds.length} events`);
         } catch (error) {
             console.error('[MemoryStore] Failed to delete events:', error);
@@ -362,6 +356,10 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
 
         try {
             const { id: _id, timestamp: _ts, ...safeUpdates } = updates as any;
+            const existing = await db.events.get(eventId);
+            if (existing?.parent_id && safeUpdates.is_archived === false) throw Error('请先解除上级关联');
+            delete safeUpdates.parent_id;
+            delete safeUpdates.level;
             await db.events.update(eventId, safeUpdates);
             console.log(`[MemoryStore] Updated event: ${eventId}`, safeUpdates);
         } catch (error) {
@@ -379,6 +377,10 @@ export const createEventSlice: StateCreator<any, [], [], EventState> = (set, get
             await db.transaction('rw', db.events, async () => {
                 for (const { id, updates } of updatesList) {
                     const { id: _id, timestamp: _ts, ...safeUpdates } = updates as any;
+                    const existing = await db.events.get(id);
+                    if (existing?.parent_id && safeUpdates.is_archived === false) throw Error('请先解除上级关联');
+                    delete safeUpdates.parent_id;
+                    delete safeUpdates.level;
                     await db.events.update(id, safeUpdates);
                 }
             });

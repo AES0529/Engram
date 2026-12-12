@@ -83,9 +83,17 @@ class Preprocessor {
             const { WorkflowEngine } = await import('@/modules/workflow/core/WorkflowEngine');
             const { createPreprocessWorkflow } = await import('@/modules/workflow/definitions/PreprocessWorkflow');
 
-            const context = await WorkflowEngine.run(createPreprocessWorkflow(), {
+            const { HierarchyRecall } = await import('@/modules/workflow/steps/rag/HierarchyRecall');
+            const { getCurrentDb } = await import('@/state/memory/slices/coreSlice');
+            const recall = SettingsManager.get('apiSettings')?.recallConfig;
+            const hierarchy = recall?.useAgenticRAG && recall.hierarchyEnabled
+                ? new HierarchyRecall(recall.hierarchyRounds ?? 3, recall.hierarchyRetries ?? 1)
+                : undefined;
+            const context = await WorkflowEngine.run(createPreprocessWorkflow(hierarchy), {
                 config: {
                     logType: 'query',
+                    recallDb: hierarchy ? getCurrentDb() : undefined,
+                    cancelled: () => this.cancelRequested,
                     previewEnabled: (SettingsManager.get('globalPreviewEnabled') ?? true) && (config.preview ?? true),
                     templateId: config.templateId // Log as 'query' type for ModelLogger
                 },
@@ -129,7 +137,7 @@ class Preprocessor {
             }
 
             // Construct Result (Normal Flow)
-            const {output} = context; // From UserReview -> ExtractTags -> output tag
+            const output = hierarchy && context.output === userInput ? null : context.output; // From UserReview -> ExtractTags -> output tag
             const query = context.extractedTags?.query || null;
             const rawOutput = context.llmResponse?.content || '';
 

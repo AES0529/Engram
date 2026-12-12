@@ -320,7 +320,7 @@ class Retriever {
 
             // 根据 BrainRecallCache 输出重新排序
             const brainIdSet = new Set(brainResults.map(s => s.id));
-            finalNodes = validEvents.filter(e => brainIdSet.has(e.id));
+            if (!recallConfig.hierarchyEnabled) finalNodes = validEvents.filter(e => brainIdSet.has(e.id));
 
             Logger.info(LogModule.RAG_RETRIEVE, 'Agentic Search: 类脑召回已应用', {
                 inputCount: candidates.length,

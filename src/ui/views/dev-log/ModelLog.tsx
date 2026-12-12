@@ -94,7 +94,7 @@ const LogCard: React.FC<{
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span className={`px-2 py-0.5 rounded text-xs font-medium ${typeConfig.color}`}>
-                    {typeConfig.label}
+                    {sent.userPrompt?.match(/^\[分层召回 [^\]]+\]/)?.[0] ?? typeConfig.label}
                 </span>
 
                 {/* Model Badge */}

@@ -1,3 +1,5 @@
+import { mergeEvents } from '@/modules/memory/hierarchy';
+import { generateShortUUID } from '@/core/utils';
 import { SettingsManager } from '@/config/settings';
 import { Logger } from '@/core/logger';
 import type { EventNode } from '@/data/types/graph';
@@ -16,7 +18,6 @@ export class ApplyTrim implements IStep {
             return;
         }
 
-        const store = useMemoryStore.getState();
         const eventsToMerge = context.input.eventsToMerge as EventNode[];
 
         // Output from ParseJson (TrimResponse structure)
@@ -32,11 +33,18 @@ export class ApplyTrim implements IStep {
         const firstParsed = parsed.events[0];
 
         // 1. 保存新的合并事件
-        const newEvent = await store.saveEvent({
+        const { getCurrentDb } = await import('@/state/memory/slices/coreSlice');
+        const db = getCurrentDb();
+        if (!db || db !== context.input.trimDb) throw Error('当前聊天已更换，合并已取消');
+        if (!firstParsed?.meta || parsed.events.some((e: any) => typeof e.summary !== 'string' || !e.summary.trim())) {
+            throw Error('精简结果缺少有效的事件信息');
+        }
+        const newEvent: EventNode = {
+            id: generateShortUUID('evt_'),
             summary: parsed.events.map((e: any) => e.summary).join('\n\n'), // 如果有多个，合并 summary? 或者只取第一个
             structured_kv: {
-                causality: 'Chain',
-                event: '精简合并',
+                causality: firstParsed.meta.causality || 'Chain',
+                event: String(firstParsed.meta.event ?? '').trim() || firstParsed.summary.slice(0, 32),
                 location: Array.isArray(firstParsed.meta.location)
                     ? firstParsed.meta.location as string[]
                     : [firstParsed.meta.location].filter((x: any) => Boolean(x)),
@@ -45,7 +53,7 @@ export class ApplyTrim implements IStep {
                 time_anchor: firstParsed.meta.time_anchor || ''
             },
             significance_score: Math.max(...eventsToMerge.map(e => e.significance_score)),
-            level: 1,  // 标记为二层精简
+            level: eventsToMerge[0].level + 1,
             is_embedded: false,
             is_archived: false,
             // V1.5: 时空归一化核心，抢占它所有子节点中最老的一个时间点并再提前 1 毫秒，确立绝对统领排序位置
@@ -54,15 +62,15 @@ export class ApplyTrim implements IStep {
                 end_index: Math.max(...eventsToMerge.map(e => e.source_range?.end_index ?? 0)),
                 start_index: Math.min(...eventsToMerge.map(e => e.source_range?.start_index ?? 0))
             }
-        });
+        };
+        await mergeEvents(db, eventsToMerge, newEvent);
 
         // 2. 联动嵌入 (Trim Linkage)
         const sourceEventIds = eventsToMerge.map(e => e.id);
         const settings = SettingsManager.get('apiSettings');
-        // @ts-expect-error
         const embeddingConfig = settings?.embeddingConfig;
 
-        if (embeddingConfig?.enabled && embeddingConfig.trigger === 'with_trim') {
+        if (newEvent.level === 1 && embeddingConfig?.enabled && embeddingConfig.trigger === 'with_trim') {
             Logger.info('ApplyTrim', '触发联动嵌入', { count: eventsToMerge.length });
             try {
                 // V1.2.2: 初始化 Embedding 服务配置，防止联动时配置丢失
@@ -72,15 +80,14 @@ export class ApplyTrim implements IStep {
                 }
 
                 await embeddingService.embedEvents(eventsToMerge);
-                await store.markEventsAsEmbedded(sourceEventIds);
+                await db.events.where('id').anyOf(sourceEventIds).modify({ is_embedded: true });
             } catch (embedError) {
                 Logger.error('ApplyTrim', '联动嵌入失败', { error: embedError });
                 notificationService.warning('联动嵌入失败，但精简已完成', 'Engram');
             }
         }
 
-        // 3. 归档原始事件
-        await store.archiveEvents(sourceEventIds);
+        if (getCurrentDb() === db) useMemoryStore.setState(state => ({ recentEvents: [...state.recentEvents, newEvent].slice(-10) }));
 
         // 4. 刷新缓存
         await MacroService.refreshCache();

@@ -52,6 +52,7 @@ class SyncService {
             }
 
             // P1 Fix: 增加可见性监听，实现“重回焦点即检查同步”
+            if (typeof document === 'undefined') return;
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'visible') {
                     const currentChatId = getSTContext()?.chatId;

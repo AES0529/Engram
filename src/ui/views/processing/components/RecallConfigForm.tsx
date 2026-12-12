@@ -172,6 +172,24 @@ export const RecallConfigForm: React.FC<RecallConfigFormProps> = ({ config, onCh
                         <p className="text-xs text-muted-foreground leading-relaxed break-words">
                             LLM 裁判式召回：精准选出档案 ID，跳过向量检索。产生 Token 消耗。
                         </p>
+                        {config.useAgenticRAG && <div className="mt-3 space-y-2 text-xs">
+                            <label className="flex items-center justify-between">分层召回
+                                <Switch checked={!!config.hierarchyEnabled} onChange={hierarchyEnabled => updateConfig({ hierarchyEnabled })} />
+                            </label>
+                            {config.hierarchyEnabled && <>
+                                <label className="flex justify-between">最多召回轮数
+                                    <select className="bg-background" value={config.hierarchyRounds ?? 3} onChange={e => updateConfig({ hierarchyRounds: Number(e.target.value) })}>
+                                        {[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}
+                                    </select>
+                                </label>
+                                <label className="flex justify-between">每轮失败额外重试
+                                    <select className="bg-background" value={config.hierarchyRetries ?? 1} onChange={e => updateConfig({ hierarchyRetries: Number(e.target.value) })}>
+                                        {[0,1,2].map(n => <option key={n}>{n}</option>)}
+                                    </select>
+                                </label>
+                                <p className="text-muted-foreground">每轮一次请求，选中摘要后展开下级。无下级即停止。空响应或错误只重试当前轮，明确返回空列表则结束。</p>
+                            </>}
+                        </div>}
                     </div>
 
                     {/* 向量检索 */}

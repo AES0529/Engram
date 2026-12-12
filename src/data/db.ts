@@ -1,3 +1,4 @@
+import { validateLinks } from '@/modules/memory/hierarchy';
 /**
  * Engram Database (Dexie.js)
  *
@@ -52,7 +53,7 @@ export class ChatDatabase extends Dexie {
         const handleChange = () => this.updateLastModified();
 
         this.events.hook('creating', handleChange);
-        this.entities.hook('updating', handleChange);
+        this.events.hook('updating', handleChange);
         this.events.hook('deleting', handleChange);
 
         this.entities.hook('creating', handleChange);
@@ -126,6 +127,7 @@ export async function exportChatData(db: ChatDatabase): Promise<ChatDataDump> {
  * 导入数据到数据库（覆盖）
  */
 export async function importChatData(db: ChatDatabase, data: ChatDataDump): Promise<void> {
+    validateLinks(data.events);
     await db.transaction('rw', db.events, db.entities, db.meta, async () => {
         // 清空
         await db.events.clear();

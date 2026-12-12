@@ -87,6 +87,10 @@ export class BuildPrompt implements IStep {
         // 3. 初始替换 (处理 input 相关的本地变量)
         let {systemPrompt} = template;
         let userPrompt = template.userPromptTemplate;
+        if (category === 'trim' && context.input.eventsToMerge?.length) {
+            const level = context.input.eventsToMerge[0].level + 1;
+            userPrompt += '\n请生成一条 Level ' + level + ' 摘要。meta.event 写具体的剧情标题，保留关键因果、独特称呼和未解决的伏笔。';
+        }
 
         // V0.9.x: 动态附加反馈模板 (硬编码)
         if (context.input.feedback) {

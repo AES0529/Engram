@@ -1,3 +1,4 @@
+import { HierarchyModal } from './modals/HierarchyModal';
 import { PageTitle } from "@/ui/components/display/PageTitle";
 import { Divider } from "@/ui/components/layout/Divider";
 import { LayoutTabs } from "@/ui/components/layout/LayoutTabs";
@@ -38,6 +39,7 @@ interface MemoryStreamProps {
 
 export const MemoryStream: React.FC<MemoryStreamProps> = ({ initialTab }) => {
     const ms = useMemoryStream(initialTab);
+    const [hierarchyOpen, setHierarchyOpen] = React.useState(false);
     const editorRef = useRef<EventEditorHandle>(null);
 
     const currentInfo = TAB_INFO[ms.viewTab];
@@ -154,6 +156,10 @@ export const MemoryStream: React.FC<MemoryStreamProps> = ({ initialTab }) => {
                     />
                 }
             />
+
+            {ms.viewTab === 'list' && <button className="self-start py-2 text-xs text-primary disabled:opacity-40" disabled={ms.hasChanges || ms.isLoading}
+                onClick={() => setHierarchyOpen(true)}>记忆层级 · 合并与拆分{ms.hasChanges ? '（请先保存编辑）' : ''}</button>}
+            {hierarchyOpen && <HierarchyModal ms={ms} close={() => setHierarchyOpen(false)} />}
 
             {/* View Area */}
             <div className="flex-1 min-h-0 overflow-hidden relative">

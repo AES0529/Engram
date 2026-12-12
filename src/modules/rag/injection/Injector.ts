@@ -296,7 +296,10 @@ class Injector {
                         let ragHandled = false;
 
                         // 2a. Agentic RAG (优先路径)
-                        if (recallConfig.useAgenticRAG && preprocessResult?.agenticRecalls && preprocessResult.agenticRecalls.length > 0) {
+                        if (recallConfig.useAgenticRAG && recallConfig.hierarchyEnabled && preprocessResult?.agenticRecalls?.length === 0) {
+                            await MacroService.refreshCacheWithNodes([]);
+                            ragHandled = true;
+                        } else if (recallConfig.useAgenticRAG && preprocessResult?.agenticRecalls && preprocessResult.agenticRecalls.length > 0) {
                             try {
                                 Logger.info(LogModule.RAG_INJECT, 'Agentic RAG: 执行 ID 直通检索', {
                                     recallCount: preprocessResult.agenticRecalls.length,
@@ -304,7 +307,7 @@ class Injector {
 
                                 const agenticResult = await retriever.agenticSearch(preprocessResult.agenticRecalls);
 
-                                if (agenticResult.nodes.length > 0) {
+                                if (agenticResult.nodes.length > 0 || recallConfig.hierarchyEnabled) {
                                     Logger.success(LogModule.RAG_INJECT, 'Agentic RAG 召回完成', {
                                         nodeCount: agenticResult.nodes.length,
                                     });

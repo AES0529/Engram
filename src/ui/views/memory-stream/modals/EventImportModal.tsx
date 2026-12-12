@@ -200,6 +200,16 @@ export const EventImportModal: React.FC<EventImportModalProps> = ({
                         <p className="text-xs text-muted-foreground leading-relaxed">
                             粘贴合法 JSON 后先预览，不会立刻写入。确认生成后会把每条 events 记录新增为当前聊天的记忆事件。
                         </p>
+                        <input type="file" accept=".json,application/json" aria-label="选择记忆备份" onChange={async e => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                                setJsonText(await file.text());
+                                setError(null);
+                            } catch {
+                                setError('无法读取备份文件');
+                            }
+                        }} />
                         <textarea
                             value={jsonText}
                             onChange={(event) => {

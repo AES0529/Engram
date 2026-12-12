@@ -115,6 +115,9 @@ export interface RecallConfig {
 
     /** 策略 4: 是否使用 Agentic RAG (LLM 裁判式召回) */
     useAgenticRAG: boolean;
+    hierarchyEnabled?: boolean;
+    hierarchyRounds?: number;
+    hierarchyRetries?: number;
 
     /** 策略 5: 是否使用关键词召回 (0 消耗模式) */
     useKeywordRecall?: boolean;

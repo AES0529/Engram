@@ -256,7 +256,8 @@ export class MacroService {
 
             // V1.0.2: 自动绑定 BrainRecallCache
             // 如果没有显式传入 recalledIds，则从 BrainRecallCache 获取当前短期记忆
-            let effectiveRecalledIds = recalledIds;
+            const recall = SettingsManager.get('apiSettings')?.recallConfig;
+            let effectiveRecalledIds = recalledIds ?? (recall?.useAgenticRAG && recall.hierarchyEnabled ? this.lastExplicitRecalledIds : undefined);
             let effectiveEntityIds: string[] | undefined = undefined;
 
             try {
@@ -286,7 +287,7 @@ export class MacroService {
 
             // 1. 刷新事件摘要（带召回 ID）
             this.cachedSummaries = await store.getEventSummaries(effectiveRecalledIds);
-            if (effectiveRecalledIds && effectiveRecalledIds.length > 0) {
+            if (effectiveRecalledIds) {
                 this.lastExplicitRecalledIds = effectiveRecalledIds;
             }
 

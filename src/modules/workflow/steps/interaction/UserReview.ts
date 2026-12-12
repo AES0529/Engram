@@ -26,7 +26,7 @@ export class UserReview implements IStep {
         // 检查配置是否启用预览
         if (!context.config.previewEnabled) {
             // 如果未启用，直接使用 cleanedContent 或 llmResponse.content
-            context.output = context.cleanedContent || context.llmResponse?.content;
+            if (!context.config.recallDb) context.output = context.cleanedContent || context.llmResponse?.content;
             Logger.info('UserReview', 'Preview disabled, skipping review');
             return; // 默认 next
         }
@@ -160,7 +160,7 @@ export class UserReview implements IStep {
             Logger.info('UserReview', '用户确认修订');
             return { action: 'next' };
 
-        } catch {
+        } catch (e) {
             Logger.warn('UserReview', '用户取消操作');
             notificationService.info('已取消操作', '操作取消');
             throw new Error('UserCancelled', { cause: e });

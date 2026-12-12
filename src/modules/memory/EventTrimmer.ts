@@ -101,7 +101,7 @@ class EventTrimmer {
      * 执行精简
      * 将多条旧事件合并为 1 条压缩后的事件
      */
-    async trim(manual = false): Promise<TrimResult | null> {
+    async trim(manual = false, selectedEvents?: EventNode[], templateId = 'builtin_trim'): Promise<TrimResult | null> {
         if (this.isTrimming) {
             Logger.warn(LogModule.MEMORY_TRIM, '正在执行精简，跳过本次触发');
             return null;
@@ -119,7 +119,8 @@ class EventTrimmer {
                 config: {
                     keepRecentCount: config.keepRecentCount,
                     previewEnabled: (SettingsManager.get('globalPreviewEnabled') ?? true) && (config.previewEnabled ?? true),
-                    templateId: 'builtin_trim', // Hardcoded for now, matches BuildPrompt category mapping potentially
+                    templateId,
+                    selectedEvents,
                     logType: 'trim'
                 },
                 trigger: manual ? 'manual' : 'auto'

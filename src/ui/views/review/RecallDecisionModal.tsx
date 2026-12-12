@@ -35,8 +35,10 @@ export const RecallDecisionModal: React.FC<RecallDecisionModalProps> = ({
             setSearchQuery('');
             const store = useMemoryStore.getState();
             store.getAllEvents().then(events => {
-                // 只显示 level 0 且已归档的事件
-                setAllEvents(events.filter(e => e.level === 0 && e.is_archived));
+                // 所有层级的归档事件均可审阅
+                setAllEvents(events.filter(e => e.is_archived).map(e => ({
+                    ...e, type: 'L' + e.level + ' · ' + (e.structured_kv?.event || '事件'),
+                })));
             });
         }
     }, [isOpen, initialRecalls]);
