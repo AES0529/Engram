@@ -145,7 +145,7 @@ describe('WorkflowEngine Retry Mechanism', () => {
         // Now advance the rest of the time. The next retry attempt should detect cancellation before execution.
         await vi.advanceTimersByTimeAsync(3000);
         
-        await expect(promise).rejects.toThrow('429 Too Many Requests'); // Throw whatever is the last error, but crucially it should stop retrying.
+        await expect(promise).rejects.toThrow('UserCancelled');
         expect(executeMock).toHaveBeenCalledTimes(1);
     });
 

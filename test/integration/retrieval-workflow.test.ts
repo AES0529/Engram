@@ -62,6 +62,7 @@ vi.mock('@/modules/rag/embedding/EmbeddingService', () => ({
 
 vi.mock('@/modules/rag/retrieval/Reranker', () => ({
     rerankService: {
+        getHybridAlpha: vi.fn().mockReturnValue(0.5),
         rerank: vi.fn().mockResolvedValue([
             { id: 'evt_1', score: 0.95 },
             { id: 'evt_2', score: 0.85 }
