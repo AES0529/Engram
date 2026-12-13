@@ -89,13 +89,24 @@ class Preprocessor {
             const hierarchy = recall?.useAgenticRAG && recall.hierarchyEnabled
                 ? new HierarchyRecall(recall.hierarchyRounds ?? 3, recall.hierarchyRetries ?? 1)
                 : undefined;
+            let templateId = config.templateId;
+            if (hierarchy && recall?.hierarchyTemplateId) {
+                const { PromptLoader } = await import('@/integrations/llm/PromptLoader');
+                const templates = [...(SettingsManager.get('apiSettings')?.promptTemplates ?? []), ...PromptLoader.getAllTemplates()];
+                const selected = templates.find(t => t.id === recall.hierarchyTemplateId);
+                if (selected && (selected.category === 'hierarchy' || selected.category === 'preprocessing')) {
+                    templateId = selected.id;
+                } else {
+                    notificationService.warning('分层召回模板已失效，本次使用当前预处理模板', 'Engram');
+                }
+            }
             const context = await WorkflowEngine.run(createPreprocessWorkflow(hierarchy), {
                 config: {
                     logType: 'query',
                     recallDb: hierarchy ? getCurrentDb() : undefined,
                     cancelled: () => this.cancelRequested,
                     previewEnabled: (SettingsManager.get('globalPreviewEnabled') ?? true) && (config.preview ?? true),
-                    templateId: config.templateId // Log as 'query' type for ModelLogger
+                    templateId
                 },
                 input: {
                     text: userInput

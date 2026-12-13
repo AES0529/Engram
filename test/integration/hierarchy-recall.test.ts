@@ -15,6 +15,10 @@ vi.mock('@/integrations/llm/PromptLoader', () => ({ PromptLoader: {
     init: vi.fn(), getAllTemplates: () => [{
         id: 'custom', category: 'preprocessing', boundPresetId: 'existing-preset',
         systemPrompt: 'Select', userPromptTemplate: '{{engramIndex}} {{userInput}}',
+    }, {
+        id: 'layered', category: 'hierarchy',
+        systemPrompt: 'Round {{engramRecallRound}} <recall_decision>',
+        userPromptTemplate: '{{engramParentReasons}}\n{{engramIndex}}',
     }],
 } }));
 vi.mock('@/modules/workflow/steps/execution/LlmRequest', () => ({ LlmRequest: class {
@@ -51,7 +55,39 @@ it('restores links with fresh IDs and reuses the API preset for both rounds', as
     expect(first.user).toContain(records[1].id);
     expect(first.user).not.toContain(records[2].id);
     expect(second.user).toContain(records[2].id);
+    expect(second.system).toContain('Select');
+    expect(second.user).toContain('what happened?');
+    expect(second.user).toContain('"reason":"test"');
+    expect(second.user).toContain('"id":"' + records[1].id + '"');
     expect([first.presetId, second.presetId]).toEqual(['existing-preset', 'existing-preset']);
     expect(JSON.parse(context.extractedTags!.recall_decision).recalls).toHaveLength(2);
     expect(context.output).toBeUndefined();
+});
+
+it('passes only the direct parent decisions, with one shared reason per sibling group', async () => {
+    env.send.mockReset();
+    const entry = (id: string, level: number, parent_id?: string) => ({
+        id, level, parent_id, is_archived: !!parent_id, timestamp: 1, structured_kv: { event: id },
+    });
+    env.db.events.toArray.mockResolvedValue([
+        entry('book', 3), entry('volume', 2, 'book'), entry('chapter', 1, 'volume'),
+        entry('first', 0, 'chapter'), entry('second', 0, 'chapter'), entry('legacy', 0, 'missing'),
+    ]);
+    const context: JobContext = {
+        id: 'job', trigger: 'manual', config: { recallDb: env.db, cancelled: () => false, templateId: 'layered' },
+        input: { text: 'what happened?' }, metadata: { startTime: 0, stepsExecuted: [], jumpCount: 0 },
+    };
+    const hit = (id: string) => ({ id, score: 0.8, reason: 'reason-' + id });
+    for (const recalls of [[hit('volume'), hit('legacy')], [hit('chapter')], []]) {
+        env.send.mockReturnValueOnce('<recall_decision>' + JSON.stringify({ recalls }) + '</recall_decision>');
+    }
+    await new HierarchyRecall(3, 0).execute(context);
+    const prompts = env.send.mock.calls.map(([prompt]) => prompt);
+    expect(prompts.map(p => p.system)).toEqual([1, 2, 3].map(i => 'Round ' + i + ' <recall_decision>'));
+    expect(prompts[0].user).toContain('[]');
+    expect(prompts[1].user).toContain('reason-volume');
+    expect(prompts[1].user).not.toContain('reason-legacy');
+    expect(prompts[2].user).not.toContain('reason-volume');
+    expect(prompts[2].user.match(/reason-chapter/g)).toHaveLength(1);
+    expect(prompts[2].user.match(/parent="chapter"/g)).toHaveLength(2);
 });

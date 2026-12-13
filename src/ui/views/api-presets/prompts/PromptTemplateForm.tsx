@@ -40,6 +40,10 @@ const AVAILABLE_MACROS: MacroDef[] = [
     { category: 'Text Generation (文本生成)', desc: '已归档的历史摘要 (绿灯事件)', name: '{{engramArchivedSummaries}}' },
 
     // Data Layer
+    { category: 'Data Layer (数据层)', desc: '未归档事件的完整摘要', name: '{{engramActiveEvents}}' },
+    { category: 'Data Layer (数据层)', desc: '事件索引，分层模式下只包含本轮候选', name: '{{engramIndex}}' },
+    { category: 'Data Layer (数据层)', desc: '分层召回轮次，从 1 开始', name: '{{engramRecallRound}}' },
+    { category: 'Data Layer (数据层)', desc: '本轮候选所属的父事件 ID、标题、评分和上轮入选理由', name: '{{engramParentReasons}}' },
     { category: 'Data Layer (数据层)', desc: '完整的图谱数据 JSON (用于实体提取/图谱操作)', name: '{{engramGraph}}' },
 ];
 

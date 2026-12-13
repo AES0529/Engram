@@ -1,12 +1,14 @@
 export type PromptCategory =
     | 'summary'           // 剧情摘要 (V0.5 统一为 JSON 输出)
     | 'trim'              // 精简/修剪
+    | 'hierarchy'
     | 'preprocessing'     // 预处理 (统一分类，包含 Query 增强/剧情编排/描写增强等)
     | 'entity_extraction'; // V0.9: 实体提取
 
 export const PROMPT_CATEGORIES: { value: PromptCategory; label: string; description: string }[] = [
     { description: '将对话转为结构化 JSON 事件', label: '剧情摘要', value: 'summary' },
     { description: '合并、压缩旧的事件记录', label: '精简/修剪', value: 'trim' },
+    { description: '按父事件逐轮筛选归档记忆。在召回设置中选择使用的模板。', label: '分层召回', value: 'hierarchy' },
     { description: '用户输入预处理（Query 增强/剧情编排/描写增强等）', label: '预处理', value: 'preprocessing' },
     { description: '从事件中提取角色、地点、物品等实体', label: '实体提取', value: 'entity_extraction' },
 ];

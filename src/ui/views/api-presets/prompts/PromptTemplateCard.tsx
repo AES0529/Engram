@@ -174,6 +174,7 @@ export const PromptTemplateCard: React.FC<PromptTemplateCardProps> = ({
                     (() => {
                         const BUILTIN_ICON_MAP: Record<string, LucideIcon> = {
                             builtin_agentic_recall: BrainCircuit,
+                            builtin_hierarchy_recall: BrainCircuit,
                             builtin_description_enhance: Paintbrush,
                             builtin_plot_director: Clapperboard,
                             builtin_query_enhance: Search,

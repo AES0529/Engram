@@ -2,15 +2,23 @@ import type { EventNode } from '@/data/types/graph';
 import type { AgenticRecall } from '@/modules/preprocessing/types';
 import { buildTree } from './hierarchy';
 
+function titleOf(event: EventNode) {
+    const title = event.structured_kv?.event;
+    return title && title !== '精简合并' ? title : event.summary.slice(0, 100);
+}
+
+export interface ParentReason extends AgenticRecall {
+    title: string;
+}
+
 export function candidateIndex(events: EventNode[]) {
     const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
     const records = events.map(e => {
         const kv = e.structured_kv;
-        const title = kv.event && kv.event !== '精简合并' ? kv.event : e.summary.slice(0, 100);
         const attributes = {
-            id: e.id, level: String(e.level), parent: e.parent_id, event: title,
-            role: kv.role?.join(', '), location: String(kv.location || ''), causality: kv.causality,
-            hints: kv.logic?.join(', '), time: kv.time_anchor,
+            id: e.id, level: String(e.level), parent: e.parent_id, event: titleOf(e),
+            role: kv?.role?.join(', '), location: String(kv?.location || ''), causality: kv?.causality,
+            hints: kv?.logic?.join(', '), time: kv?.time_anchor,
         };
         const fields = Object.entries(attributes).filter(([,v]) => v)
             .map(([key, value]) => key + '="' + escape(value!) + '"');
@@ -20,10 +28,11 @@ export function candidateIndex(events: EventNode[]) {
 }
 
 export async function recallTree(events: EventNode[], maxRounds: number, retries: number,
-    request: (items: EventNode[], round: number, attempt: number) => Promise<AgenticRecall[]>,
+    request: (items: EventNode[], round: number, attempt: number, parents: ParentReason[]) => Promise<AgenticRecall[]>,
     checkActive: () => void, onFailure: (round: number, error: unknown) => void) {
     const tree = buildTree(events);
     let items = tree.first;
+    let parents: ParentReason[] = [];
     const saved: AgenticRecall[] = [];
     for (let round = 1; round <= maxRounds && items.length; round++) {
         const allowed = new Set(items.map(e => e.id));
@@ -31,7 +40,7 @@ export async function recallTree(events: EventNode[], maxRounds: number, retries
         for (let attempt = 0; attempt <= retries; attempt++) {
             checkActive();
             try {
-                const recalls = await request(items, round, attempt);
+                const recalls = await request(items, round, attempt, parents);
                 checkActive();
                 if (!Array.isArray(recalls)) throw Error('响应缺少 recalls 数组');
                 for (const hit of recalls) {
@@ -52,7 +61,17 @@ export async function recallTree(events: EventNode[], maxRounds: number, retries
             }
         }
         saved.push(...selected.values());
-        items = [...selected.keys()].flatMap(id => tree.children.get(id) ?? []);
+        items = [];
+        parents = [];
+        for (const { id, score, reason } of selected.values()) {
+            const children = tree.children.get(id);
+            if (!children?.length) continue;
+            parents.push({
+                id, title: titleOf(tree.byId.get(id)!), score,
+                reason: typeof reason === 'string' ? reason : '',
+            });
+            items.push(...children);
+        }
     }
     return saved;
 }

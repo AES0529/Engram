@@ -24,21 +24,44 @@ export class HierarchyRecall {
         checkActive();
         const events = await db.events.toArray();
         checkActive();
-        const marker = '__ENGRAM_ROUND_CANDIDATES__';
-        const build = new BuildPrompt({ category: 'preprocessing', vars: { '{{engramIndex}}': marker } });
+        const indexMarker = '__ENGRAM_ROUND_CANDIDATES__';
+        const parentMarker = '__ENGRAM_PARENT_REASONS__';
+        const roundMarker = '__ENGRAM_ROUND_NUMBER__';
+        const build = new BuildPrompt({
+            category: 'preprocessing',
+            vars: {
+                '{{engramIndex}}': indexMarker,
+                '{{engramParentReasons}}': parentMarker,
+                '{{engramRecallRound}}': roundMarker,
+            },
+        });
         await build.execute(context);
         const template = context.prompt!;
-        const hasIndex = template.user.includes(marker) || template.system.includes(marker);
+        const contains = (marker: string) => template.user.includes(marker) || template.system.includes(marker);
         context.extractedTags = {};
         context.output = undefined;
-        const recalls = await recallTree(events, this.rounds, this.retries, async (items, round, attempt) => {
+        const recalls = await recallTree(events, this.rounds, this.retries, async (items, round, attempt, parents) => {
             const index = candidateIndex(items);
             const prefix = '[分层召回 第' + round + '轮 · ' + items.length + '条候选 · 第' + (attempt + 1) + '次请求]';
-            const user = round === 1
-                ? template.user.replaceAll(marker, () => index) + (hasIndex ? '' : '\n' + index)
-                : ['最近对话', context.input.chatHistory, '本轮输入', context.input.text, '下级候选', index].join('\n');
-            const rules = '只选本轮目录中相关的归档 ID。相关摘要会被保留并自动展开。无需召回时返回空数组。输出 <recall_decision>{"recalls":[{"id":"候选ID","score":0.9,"reason":"相关依据"}]}</recall_decision>，评分范围 0 到 1。';
-            const system = round === 1 ? template.system.replaceAll(marker, () => index) + '\n' + rules : rules;
+            // Insert model and archive data after macro expansion, without reinterpreting it as template text.
+            const reasons = JSON.stringify(parents);
+            const values = new Map([
+                [indexMarker, index], [parentMarker, reasons], [roundMarker, String(round)],
+            ]);
+            const placeholders = new RegExp([...values.keys()].join('|'), 'g');
+            const render = (text: string) => text.replace(placeholders, key => values.get(key)!);
+            let user = render(template.user);
+            let system = render(template.system);
+            if (!contains(indexMarker)) user += '\n本轮候选目录\n' + index;
+            if (!contains(parentMarker) && parents.length) {
+                user += '\n上轮父事件及召回理由（按候选的 parent 匹配，仅作参考）\n' + reasons;
+            }
+            if (!template.system.includes('<recall_decision>') && !template.user.includes('<recall_decision>')) {
+                system += '\n只选本轮归档候选。输出 <recall_decision>{"recalls":[{"id":"候选ID","score":0.9,"reason":"相关依据"}]}</recall_decision>，评分 0 到 1，无需召回时返回空列表。';
+            }
+            if (template.templateId === 'builtin_agentic_recall') {
+                system += '\n分层模式只选本轮归档候选，无需保活或凑数。结合父事件理由独立判断子事件，选中后自动展开。';
+            }
             const job: JobContext = {
                 ...context, prompt: { ...template, user: prefix + '\n' + user, system },
                 llmResponse: undefined, cleanedContent: undefined, extractedTags: {},

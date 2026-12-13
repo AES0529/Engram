@@ -1,3 +1,5 @@
+import { SettingsManager } from '@/config/settings';
+import { PromptLoader } from '@/integrations/llm/PromptLoader';
 
 import type { RecallConfig, RerankConfig } from '@/config/types/rag';
 import { Switch } from '@/ui/components/core/Switch';
@@ -14,6 +16,10 @@ interface RecallConfigFormProps {
 }
 
 export const RecallConfigForm: React.FC<RecallConfigFormProps> = ({ config, onChange, rerankConfig, onRerankChange }) => {
+
+    const templates = [...PromptLoader.getAllTemplates(), ...(SettingsManager.get('apiSettings')?.promptTemplates ?? [])];
+    const hierarchyTemplates = [...new Map(templates.map(t => [t.id, t])).values()]
+        .filter(t => t.category === 'hierarchy' || t.category === 'preprocessing');
 
     // 更新配置的辅助函数
     const updateConfig = (updates: Partial<RecallConfig>) => {
@@ -177,6 +183,14 @@ export const RecallConfigForm: React.FC<RecallConfigFormProps> = ({ config, onCh
                                 <Switch checked={!!config.hierarchyEnabled} onChange={hierarchyEnabled => updateConfig({ hierarchyEnabled })} />
                             </label>
                             {config.hierarchyEnabled && <>
+                                <label className="flex items-center justify-between gap-2">每轮提示词
+                                    <select className="bg-background max-w-[65%]" value={config.hierarchyTemplateId ?? ''}
+                                        onChange={e => updateConfig({ hierarchyTemplateId: e.target.value })}>
+                                        <option value="">复用当前预处理模板</option>
+                                        {hierarchyTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                                    </select>
+                                </label>
+                                <p className="text-muted-foreground">可在「提示词模板 → 分层召回」编辑提示词并绑定模型。每轮共用同一模板，自动传递父事件的召回理由。</p>
                                 <label className="flex justify-between">最多召回轮数
                                     <select className="bg-background" value={config.hierarchyRounds ?? 3} onChange={e => updateConfig({ hierarchyRounds: Number(e.target.value) })}>
                                         {[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}
