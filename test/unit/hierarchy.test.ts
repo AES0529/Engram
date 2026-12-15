@@ -52,12 +52,12 @@ it.each([1, 2, 3])('uses exactly %i successful calls for a complete path', async
 });
 
 it('keeps unlinked archives searchable and never retries an explicit empty decision', async () => {
-    const request = vi.fn(async (items: EventNode[]) => {
-        expect(items.map(e => e.id)).toEqual(['chapter','other','legacy']);
-        return [];
-    });
+    const request = vi.fn(async (_items: EventNode[], _round: number, _attempt: number) => []);
     await recallTree([...events, { ...event('legacy', 0), is_archived: true }], 3, 1, request, active, fail);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.map(([items, round, attempt]) => [round, attempt, items.map(e => e.id)])).toEqual([
+        [1, 0, ['chapter', 'other']],
+        [2, 0, ['legacy']],
+    ]);
 });
 
 it('retries only the failed round and returns the checkpoint when retries are exhausted', async () => {

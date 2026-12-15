@@ -31,10 +31,21 @@ export async function recallTree(events: EventNode[], maxRounds: number, retries
     request: (items: EventNode[], round: number, attempt: number, parents: ParentReason[]) => Promise<AgenticRecall[]>,
     checkActive: () => void, onFailure: (round: number, error: unknown) => void) {
     const tree = buildTree(events);
-    let items = tree.first;
+    // Independent entries wait for their level even when a higher round selects nothing.
+    const pending = new Map<number, EventNode[]>();
+    function enqueue(event: EventNode) {
+        const level = event.level ?? 0;
+        const bucket = pending.get(level) ?? [];
+        bucket.push(event);
+        pending.set(level, bucket);
+    }
+    for (const event of tree.first) enqueue(event);
     let parents: ParentReason[] = [];
     const saved: AgenticRecall[] = [];
-    for (let round = 1; round <= maxRounds && items.length; round++) {
+    for (let round = 1; round <= maxRounds && pending.size; round++) {
+        const level = Math.max(...pending.keys());
+        const items = pending.get(level)!;
+        pending.delete(level);
         const allowed = new Set(items.map(e => e.id));
         const selected = new Map<string, AgenticRecall>();
         for (let attempt = 0; attempt <= retries; attempt++) {
@@ -61,7 +72,6 @@ export async function recallTree(events: EventNode[], maxRounds: number, retries
             }
         }
         saved.push(...selected.values());
-        items = [];
         parents = [];
         for (const { id, score, reason } of selected.values()) {
             const children = tree.children.get(id);
@@ -70,7 +80,7 @@ export async function recallTree(events: EventNode[], maxRounds: number, retries
                 id, title: titleOf(tree.byId.get(id)!), score,
                 reason: typeof reason === 'string' ? reason : '',
             });
-            items.push(...children);
+            children.forEach(enqueue);
         }
     }
     return saved;

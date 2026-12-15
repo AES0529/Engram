@@ -42,7 +42,7 @@ export class HierarchyRecall {
         context.output = undefined;
         const recalls = await recallTree(events, this.rounds, this.retries, async (items, round, attempt, parents) => {
             const index = candidateIndex(items);
-            const prefix = '[分层召回 第' + round + '轮 · ' + items.length + '条候选 · 第' + (attempt + 1) + '次请求]';
+            const prefix = '[分层召回 第' + round + '轮 · L' + (items[0].level ?? 0) + ' · ' + items.length + '条候选 · 第' + (attempt + 1) + '次请求]';
             // Insert model and archive data after macro expansion, without reinterpreting it as template text.
             const reasons = JSON.stringify(parents);
             const values = new Map([
