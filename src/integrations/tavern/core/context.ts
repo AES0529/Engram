@@ -120,7 +120,8 @@ export function getCurrentCharacter(): { name: string; id: number } | null {
  */
 export function getCurrentModel(): string | undefined {
     try {
-        return window.selected_model || undefined;
+        const model = 'selected_model' in window ? window.selected_model : undefined;
+        return typeof model === 'string' && model ? model : undefined;
     } catch {
         return undefined;
     }

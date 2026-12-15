@@ -7,7 +7,7 @@ const env = vi.hoisted(() => ({
     db: { events: { toArray: vi.fn(), bulkAdd: vi.fn() } },
     send: vi.fn(),
 }));
-vi.mock('@/state/memory/slices/coreSlice', () => ({ getCurrentDb: () => env.db }));
+vi.mock('@/state/memory/slices/coreSlice', () => ({ getCurrentDb: () => env.db, tryGetCurrentDb: () => env.db }));
 vi.mock('@/integrations/tavern', () => ({ getCurrentChatId: () => 'test' }));
 vi.mock('@/config/settings', () => ({ SettingsManager: { get: () => ({}) } }));
 vi.mock('@/config/types/defaults', () => ({ getBuiltInTemplateByCategory: vi.fn() }));
@@ -90,4 +90,38 @@ it('passes only the direct parent decisions, with one shared reason per sibling 
     expect(prompts[2].user).not.toContain('reason-volume');
     expect(prompts[2].user.match(/reason-chapter/g)).toHaveLength(1);
     expect(prompts[2].user.match(/parent="chapter"/g)).toHaveLength(2);
+});
+
+it('keeps mixed-depth candidates separate and renders only eligible summaries', async () => {
+    env.send.mockReset();
+    const entry = (id: string, level: number, parent_id?: string) => ({
+        id, summary: id, level, parent_id, is_archived: !!parent_id, timestamp: 1,
+    });
+    env.db.events.toArray.mockResolvedValue([
+        entry('volume', 2), entry('chapter', 1, 'volume'), entry('ignored', 1, 'volume'),
+        entry('detail', 0, 'chapter'), entry('hidden', 0, 'ignored'),
+        entry('standalone', 1), entry('recent', 0, 'standalone'), entry('active', 0),
+    ]);
+    const context: JobContext = {
+        id: 'job', trigger: 'manual', config: { recallDb: env.db, cancelled: () => false, templateId: 'layered' },
+        input: { text: 'what happened?' }, metadata: { startTime: 0, stepsExecuted: [], jumpCount: 0 },
+    };
+    for (const ids of [['chapter', 'recent'], ['detail', 'recent', 'hidden']]) {
+        const recalls = ids.map(id => ({ id, score: 1, reason: 'why-' + id }));
+        env.send.mockReturnValueOnce('<recall_decision>' + JSON.stringify({ recalls }) + '</recall_decision>');
+    }
+    await new HierarchyRecall(3, 0).execute(context);
+    const prompts = env.send.mock.calls.map(([prompt]) => prompt.user);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain('L1');
+    expect(prompts[0]).not.toContain('recent');
+    expect(prompts[1]).toContain('L0');
+    expect(prompts[1]).toContain('why-chapter');
+    expect(prompts[1]).not.toContain('why-recent');
+    expect(prompts[1]).toContain('id="recent"');
+    expect(prompts[1]).not.toContain('hidden');
+    const ids = JSON.parse(context.extractedTags!.recall_decision).recalls.map(({ id }: { id: string }) => id);
+    expect(ids.sort()).toEqual(['chapter', 'detail', 'recent']);
+    const store = createEventSlice(vi.fn(), vi.fn(), {} as any);
+    expect(await store.getEventSummaries(ids)).toBe('<summary>\nvolume\n\n  detail\n\nrecent\n\nactive\n</summary>');
 });
