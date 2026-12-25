@@ -4,7 +4,7 @@ import type { EventNode } from '@/data/types/graph';
 import { MacroService } from '@/integrations/tavern';
 import { PromptLoader } from '@/integrations/llm/PromptLoader';
 import { eventTrimmer } from '@/modules/memory/EventTrimmer';
-import { buildTree, removeEvents, setParent } from '@/modules/memory/hierarchy';
+import { applyHierarchyBatch, buildTree, planHierarchyBatch, removeEvents, setParent } from '@/modules/memory/hierarchy';
 import { getCurrentDb } from '@/state/memory/slices/coreSlice';
 import { SimpleModal } from '@/ui/components/feedback/SimpleModal';
 import type { useMemoryStream } from '../hooks/useMemoryStream';
@@ -18,6 +18,14 @@ export function HierarchyModal({ ms, close }: { ms: ReturnType<typeof useMemoryS
     const [open, setOpen] = useState(new Set<string>());
     const tree = useMemo(() => buildTree(ms.events), [ms.events]);
     const selected = ms.events.filter(e => ms.checkedIds.has(e.id));
+    const batches = useMemo(() => {
+        const ids = new Set(ms.events.filter(e => ms.checkedIds.has(e.id)).map(e => e.id));
+        return {
+            ids,
+            unarchive: planHierarchyBatch(ms.events, ids, 'unarchive'),
+            delete: planHierarchyBatch(ms.events, ids, 'delete'),
+        };
+    }, [ms.events, ms.checkedIds]);
     const level = selected[0]?.level;
     const same = selected.length > 0 && selected.every(e => e.level === level && !e.is_locked);
     const canMerge = same && selected.length >= 2 && selected.every(e => !e.is_archived && !e.parent_id);
@@ -27,9 +35,9 @@ export function HierarchyModal({ ms, close }: { ms: ReturnType<typeof useMemoryS
         return [...new Map(all.filter(t => t.category === 'trim').map(t => [t.id, t])).values()];
     }, []);
     const title = (e: EventNode) => 'L' + e.level + ' · #' + (e.source_range?.start_index ?? '?') + '–' + (e.source_range?.end_index ?? '?') +
-        ' ' + (e.structured_kv.event && e.structured_kv.event !== '精简合并' ? e.structured_kv.event : e.summary.slice(0, 38));
+        ' ' + (e.structured_kv?.event && e.structured_kv.event !== '精简合并' ? e.structured_kv.event : e.summary.slice(0, 38));
 
-    async function run(action: (database: NonNullable<typeof db>) => Promise<unknown>) {
+    async function run(action: (database: NonNullable<typeof db>) => Promise<unknown>, success = '已更新记忆层级') {
         setBusy(true);
         setMessage('');
         try {
@@ -39,12 +47,32 @@ export function HierarchyModal({ ms, close }: { ms: ReturnType<typeof useMemoryS
             chooseParent('');
             await ms.loadEvents();
             await MacroService.refreshCache([]);
-            setMessage('已更新记忆层级');
+            setMessage(success);
         } catch (error) {
             setMessage(error instanceof Error ? error.message : String(error));
         } finally {
             setBusy(false);
         }
+    }
+
+    function batch(action: 'unarchive' | 'delete') {
+        const { targets, restore, blocked } = batches[action];
+        if (blocked) return setMessage('涉及锁定事件或锁定上级，请先解锁。未更改任何事件。');
+        if ([...targets, ...restore].some(e => ms.pendingChanges.has(e.id))) {
+            return setMessage('涉及尚未保存的编辑，请先保存后再操作。');
+        }
+        const deleting = action === 'delete';
+        const label = deleting ? '删除' : '取消归档';
+        const preview = targets.slice(0, 6).map(title).join('\n') + (targets.length > 6 ? '\n…' : '');
+        const note = deleting
+            ? '删除无法撤销。只删除勾选项。' + (restore.length ? restore.length + ' 条未勾选的直接子项将恢复默认显示。' : '')
+            : '已归档项将解除上级挂接并恢复默认显示，保留下级关系。';
+        if (!window.confirm('确认' + label + ' ' + targets.length + ' 条事件？\n' + note +
+            '\n上级摘要不会自动改写。\n\n' + preview)) return;
+        void run(async database => {
+            await applyHierarchyBatch(database, ms.events, batches.ids, action);
+            if (deleting && ms.selectedId && batches.ids.has(ms.selectedId)) ms.handleCloseEditor();
+        }, '已' + label + ' ' + targets.length + ' 条事件');
     }
 
     function toggle(ids: Set<string>, id: string) {
@@ -121,7 +149,13 @@ export function HierarchyModal({ ms, close }: { ms: ReturnType<typeof useMemoryS
                     onClick={() => run(database => setParent(database, selected.map(e => e.id)))}>解除挂接</button>
             </div>
             <p className="text-muted-foreground">挂接只修改归属，摘要请手动核对。解除挂接后保留归档状态。备份可通过事件导入追加恢复。</p>
-            <div role="status">{busy ? '处理中…' : message}</div>
+            <div className="flex flex-wrap items-center gap-3 border-t border-border pt-2">
+                <button type="button" disabled={!batches.unarchive.targets.length} onClick={() => batch('unarchive')}
+                    className="text-primary disabled:opacity-40">批量取消归档（{batches.unarchive.targets.length}）</button>
+                <button type="button" disabled={!selected.length} onClick={() => batch('delete')}
+                    className="text-destructive disabled:opacity-40">批量删除（{selected.length}）</button>
+                <span role="status">{busy ? '处理中…' : message}</span>
+            </div>
             <div className="overflow-auto max-h-[45vh]">{tree.roots.map(row)}</div>
         </fieldset>
     </SimpleModal>;

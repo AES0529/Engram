@@ -77,6 +77,39 @@ export async function setParent(db: ChatDatabase, ids: string[], parentId?: stri
     });
 }
 
+type BatchAction = 'unarchive' | 'delete';
+
+export function planHierarchyBatch(events: EventNode[], ids: Set<string>, action: BatchAction) {
+    const byId = new Map(events.map(e => [e.id, e]));
+    const targets = events.filter(e => ids.has(e.id) && (action === 'delete' || e.is_archived));
+    const restore = action === 'unarchive' ? targets :
+        events.filter(e => !ids.has(e.id) && e.parent_id && ids.has(e.parent_id));
+    const affected = action === 'delete' ? [...targets, ...restore] : targets;
+    const blocked = affected.some(e => e.is_locked || (e.parent_id && byId.get(e.parent_id)?.is_locked));
+    return { targets, restore, blocked };
+}
+
+export async function applyHierarchyBatch(db: ChatDatabase, events: EventNode[], ids: Set<string>, action: BatchAction) {
+    const snapshot = (items: EventNode[]) => {
+        const { targets, restore, blocked } = planHierarchyBatch(items, ids, action);
+        if (blocked) throw Error('涉及锁定事件或锁定上级，请先解锁');
+        if (!targets.length || (action === 'delete' && targets.length !== ids.size)) throw Error('选择已变化，请刷新后重试');
+        const describe = (list: EventNode[]) => list.map(e =>
+            JSON.stringify([e.id, e.parent_id, e.level, e.is_archived, e.summary, e.structured_kv?.event])).sort();
+        return { targets, restore, key: JSON.stringify([describe(targets), describe(restore)]) };
+    };
+    const expected = snapshot(events);
+    await db.transaction('rw', db.events, async () => {
+        const current = snapshot(await db.events.toArray());
+        if (current.key !== expected.key) throw Error('事件或挂接关系已变化，请刷新后重试');
+        if (current.restore.length) {
+            await db.events.where('id').anyOf(current.restore.map(e => e.id))
+                .modify({ parent_id: undefined, is_archived: false });
+        }
+        if (action === 'delete') await db.events.bulkDelete(current.targets.map(e => e.id));
+    });
+}
+
 export async function removeEvents(db: ChatDatabase, ids: string[], split = false) {
     await db.transaction('rw', db.events, async () => {
         const { byId, children } = buildTree(await db.events.toArray());
